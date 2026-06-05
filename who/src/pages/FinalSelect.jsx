@@ -20,7 +20,10 @@ export default function FinalSelect() {
 
   function handleSelect(id) {
     const isCorrect = id === 'jo'
+    const suspect = SUSPECTS.find((suspectItem) => suspectItem.id === id)
     window.localStorage.setItem('criminalCaught', String(isCorrect))
+    window.localStorage.setItem('finalSuspectId', id)
+    window.localStorage.setItem('finalSuspectName', suspect?.name || id)
 
     if (isCorrect) {
       navigate('/missioncompleted')
@@ -83,4 +86,4 @@ export default function FinalSelect() {
       </section>
     </main>
   )
-}
+} 

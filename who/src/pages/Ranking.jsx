@@ -1,21 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { fetchAllRankings, getGamePlayTime } from '../utils/api'
 import './Ranking.css'
-
-const currentUserRecord = {
-  name: '나',
-  playTime: 438,
-  criminalCaught: false,
-}
-
-const rankingData = [
-  { id: 1, rank: 1, name: '김서연', playTime: 386, criminalCaught: true, isCurrentUser: false },
-  { id: 2, rank: 2, name: '박도윤', playTime: 411, criminalCaught: true, isCurrentUser: false },
-  { id: 3, rank: 3, name: '나', playTime: 438, criminalCaught: false, isCurrentUser: true },
-  { id: 4, rank: 4, name: '이하준', playTime: 462, criminalCaught: false, isCurrentUser: false },
-  { id: 5, rank: 5, name: '최지우', playTime: 489, criminalCaught: true, isCurrentUser: false },
-  { id: 6, rank: 6, name: '이민준', playTime: 537, criminalCaught: false, isCurrentUser: false },
-]
 
 function formatPlayTime(totalSeconds) {
   const minutes = Math.floor(totalSeconds / 60)
@@ -25,21 +11,103 @@ function formatPlayTime(totalSeconds) {
 
 export default function Ranking() {
   const navigate = useNavigate()
+  const [rankings, setRankings] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
   const [animatedTime, setAnimatedTime] = useState(0)
 
-  const detectiveName = window.localStorage.getItem('detectiveName') || currentUserRecord.name
+  const detectiveName = window.localStorage.getItem('detectiveName') || '나'
   const criminalCaught = window.localStorage.getItem('criminalCaught') === 'true'
+  const lastPlayTime = parseInt(window.localStorage.getItem('lastPlayTime') || '0', 10)
+  const lastSuspectName = window.localStorage.getItem('lastSuspectName') || ''
   const myRecord = {
-    ...currentUserRecord,
     name: detectiveName,
+    playTime: lastPlayTime || getGamePlayTime(),
     criminalCaught,
+    suspectName: lastSuspectName,
   }
-  const records = rankingData.map(record => (
-    record.isCurrentUser
-      ? { ...record, name: detectiveName, criminalCaught }
-      : record
-  ))
-  const myRank = records.find(r => r.isCurrentUser)?.rank ?? '-'
+
+  useEffect(() => {
+    let isMounted = true
+
+    fetchAllRankings()
+      .then((data) => {
+        if (!isMounted) return
+        setRankings(data)
+      })
+      .catch((fetchError) => {
+        console.error('랭킹 불러오기 실패:', fetchError)
+        if (!isMounted) return
+        setError('랭킹 정보를 불러오지 못했습니다.')
+      })
+      .finally(() => {
+        if (isMounted) setLoading(false)
+      })
+
+    return () => {
+      isMounted = false
+    }
+  }, [])
+
+  const records = (() => {
+    const normalizedName = detectiveName.trim()
+
+    const dedupedByName = []
+    const seenNames = new Set()
+    const sortedByRank = [...rankings].sort((a, b) => {
+      if (a.playTime !== b.playTime) return a.playTime - b.playTime
+      return new Date(a.createdAt) - new Date(b.createdAt)
+    })
+
+    for (const record of sortedByRank) {
+      const key = String(record.name).trim()
+      if (!seenNames.has(key)) {
+        seenNames.add(key)
+        dedupedByName.push({
+          ...record,
+          isCurrentUser: key === normalizedName,
+        })
+      }
+    }
+
+    const hasCurrentUser = dedupedByName.some((record) => record.isCurrentUser)
+    if (hasCurrentUser) {
+      return dedupedByName.map((record, index) => ({
+        ...record,
+        rank: index + 1,
+      }))
+    }
+
+    if (!myRecord.playTime || myRecord.playTime <= 0) {
+      return dedupedByName.map((record, index) => ({
+        ...record,
+        rank: index + 1,
+      }))
+    }
+
+    const inserted = [...dedupedByName]
+    const insertIndex = inserted.findIndex((record) => myRecord.playTime < record.playTime)
+    const row = {
+      id: 'local',
+      name: normalizedName,
+      playTime: myRecord.playTime,
+      criminalCaught: myRecord.criminalCaught,
+      isCurrentUser: true,
+    }
+
+    if (insertIndex === -1) {
+      inserted.push(row)
+    } else {
+      inserted.splice(insertIndex, 0, row)
+    }
+
+    return inserted.map((record, index) => ({
+      ...record,
+      rank: index + 1,
+    }))
+  })()
+
+  const myRank = records.find((r) => r.isCurrentUser)?.rank ?? '-'
   const animatedMinutes = Math.floor(animatedTime / 60)
   const animatedSeconds = String(animatedTime % 60).padStart(2, '0')
   const arrestStatusLabel = criminalCaught ? '범인 검거 성공' : '범인 검거 실패'
@@ -69,6 +137,7 @@ export default function Ranking() {
   return (
     <div className="ranking-page">
       <main className="ranking-board">
+        {error && <p className="ranking-error">{error}</p>}
 
         {/* ── 왼쪽: 내 기록 카드 ── */}
         <section className="ranking-my-panel">

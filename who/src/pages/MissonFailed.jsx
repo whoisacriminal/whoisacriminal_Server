@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import './MissonCompleted.css'
 import bgBlack from '../assets/background/bg-black.png'
@@ -7,10 +8,38 @@ import completed from '../assets/background/failed.png'
 import file from '../assets/question/file.png'
 import tape from '../assets/question/tape2.png'
 import dongchang from '../assets/suspect/dongchang.png'
+import { createRanking, getGamePlayTime, markRankSaved, isRankSaved, markRankSaving, isRankSaving, clearRankSaving, clearGameStartTime } from '../utils/api'
 
 export default function MissonFailed() {
   const navigate = useNavigate()
   const detectiveName = window.localStorage.getItem('detectiveName') || '00'
+
+  useEffect(() => {
+    if (!detectiveName || isRankSaved(detectiveName) || isRankSaving(detectiveName)) return
+    markRankSaving(detectiveName)
+
+    const criminalCaught = window.localStorage.getItem('criminalCaught') === 'true'
+    const suspectId = window.localStorage.getItem('finalSuspectId')
+    const suspectName = window.localStorage.getItem('finalSuspectName') || '조동창'
+    const playTime = getGamePlayTime()
+
+    if (!playTime || playTime <= 0) {
+      clearRankSaving(detectiveName)
+      return
+    }
+
+    createRanking(detectiveName, playTime, criminalCaught, suspectId, suspectName)
+      .then(() => {
+        markRankSaved(detectiveName)
+        window.localStorage.setItem('lastPlayTime', String(playTime))
+        window.localStorage.setItem('lastSuspectName', suspectName)
+        clearGameStartTime()
+      })
+      .catch((error) => {
+        console.error('랭킹 저장 중 오류가 발생했습니다:', error)
+        clearRankSaving(detectiveName)
+      })
+  }, [detectiveName])
 
   return (
     <main className="mission-completed-shell">
